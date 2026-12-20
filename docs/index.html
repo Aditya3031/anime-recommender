@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anime Recommender · アニメ推薦</title>
+<meta name="description" content="Pick a few anime you like and get recommendations from an EASE model trained on 8.3M ratings. Runs entirely in your browser.">
+<style>
+  :root { --bg: #f6f7f9; --panel: #fff; --ink: #14181f; --muted: #5d6675; --line: #e3e6ec; --accent: #1f5fd6; --chip: #e8effc; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --panel: #171b21; --ink: #e8ebf0; --muted: #98a2b3; --line: #2a3039; --accent: #6ea0ff; --chip: #1d2a44; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+  .ja { color: var(--muted); margin-top: 2px; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 10px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-top: 18px; }
+  h2 { margin: 0 0 2px; font-size: 17px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .search { position: relative; }
+  input { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .menu { position: absolute; left: 0; right: 0; top: 46px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); z-index: 5; max-height: 340px; overflow: auto; display: none; }
+  .menu button { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 7px 10px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .menu button:hover, .menu button.active { background: var(--chip); }
+  .menu img { width: 30px; height: 42px; object-fit: cover; border-radius: 3px; flex: none; background: var(--line); }
+  .menu small, .card small { color: var(--muted); display: block; font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; min-height: 32px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--chip); border: 0; color: var(--ink); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chip.suggest { background: none; border: 1px dashed var(--line); color: var(--muted); }
+  .chip b { font-weight: 500; }
+  .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .link { background: none; border: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+  .card { display: flex; flex-direction: column; text-decoration: none; color: inherit; }
+  .card img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: var(--line); }
+  .card .t { font-weight: 600; font-size: 14px; margin-top: 6px; line-height: 1.3; }
+  .why { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 26px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Anime Recommender</h1>
+    <div class="ja">アニメ推薦システム — pick a few titles you like</div>
+    <div class="meta" id="meta">Loading model…</div>
+  </header>
+
+  <section>
+    <h2>Titles you like</h2>
+    <div class="sub">Search by English or Japanese (romaji) title, e.g. “Shingeki”, “Steins”, “Frieren”.</div>
+    <div class="search">
+      <input id="q" type="search" placeholder="Search 4,000 titles…" autocomplete="off" disabled>
+      <div class="menu" id="menu"></div>
+    </div>
+    <div class="chips" id="picked"></div>
+    <div class="row" style="margin-top:10px">
+      <div class="chips" id="suggest" style="margin-top:0"></div>
+      <button class="link" id="clear" hidden>Clear all</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Recommended for you</h2>
+    <div class="sub" id="recsub">Scores update as you add titles. Each card says which of your picks it comes from.</div>
+    <div id="recs" class="grid"></div>
+  </section>
+
+  <footer>
+    This page uses the first stage of the model only (EASE), cut down to the 4,000 most-rated titles so it runs in the browser.
+    The full two-stage model and its evaluation are in the <a href="https://github.com/Aditya3031/anime-recommender">GitHub repository</a>.
+    Ratings data: <a href="https://huggingface.co/datasets/mramazan/User-Animelist-Dataset">User Animelist Dataset</a> (CC BY 4.0). Posters are loaded from MyAnimeList.
+  </footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let M, picked = [], active = -1, matches = [];
+const SEQUEL = /season \d|part \d|\b\d+(st|nd|rd|th) season|\b(II|III|IV)\b|: final/i;
+
+const norm = (s) => (s || "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N} ]/gu, "");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sub = (t) => [t.a && t.a !== t.t ? t.a : "", t.k, t.y].filter(Boolean).join(" · ");
+
+function img(t, cls = "") {
+  return `<img src="${esc(t.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" ${cls}>`;
+}
+
+function search(q) {
+  q = norm(q).trim();
+  if (q.length < 2) return [];
+  const out = [];
+  for (let i = 0; i < M.titles.length && out.length < 12; i++) {
+    if (picked.includes(i)) continue;
+    if (M.keys[i].includes(q)) out.push(i);
+  }
+  return out;
+}
+
+function renderMenu() {
+  const menu = $("menu");
+  if (!matches.length) { menu.style.display = "none"; return; }
+  menu.innerHTML = matches.map((i, n) => {
+    const t = M.titles[i];
+    return `<button data-i="${i}" class="${n === active ? "active" : ""}">${img(t)}<span>${esc(t.t)}<small>${esc(sub(t))}</small></span></button>`;
+  }).join("");
+  menu.style.display = "block";
+}
+
+function add(i) {
+  if (!picked.includes(i)) picked.push(i);
+  $("q").value = ""; matches = []; active = -1;
+  renderMenu(); update();
+}
+
+function recommend() {
+  const score = new Float64Array(M.titles.length);
+  const best = new Int32Array(M.titles.length).fill(-1);
+  const bestW = new Float64Array(M.titles.length);
+  for (const i of picked) {
+    for (const [j, w] of M.neighbours[i]) {
+      score[j] += w;
+      if (w > bestW[j]) { bestW[j] = w; best[j] = i; }
+    }
+  }
+  const ids = [];
+  for (let j = 0; j < score.length; j++) if (score[j] > 0 && !picked.includes(j)) ids.push(j);
+  ids.sort((a, b) => score[b] - score[a]);
+  return ids.slice(0, 24).map((j) => ({ j, from: best[j] }));
+}
+
+function update() {
+  $("picked").innerHTML = picked.map((i) =>
+    `<button class="chip" data-i="${i}" title="Remove"><b>${esc(M.titles[i].t)}</b> ✕</button>`).join("");
+  $("clear").hidden = !picked.length;
+
+  const pop = M.titles.map((t, i) => i).filter((i) => !M.titles[i].s && !SEQUEL.test(M.titles[i].t) && !picked.includes(i)).slice(0, picked.length ? 0 : 8);
+  $("suggest").innerHTML = pop.length ? `<span class="sub" style="margin:0">Or start with:</span>` +
+    pop.map((i) => `<button class="chip suggest" data-i="${i}">+ ${esc(M.titles[i].t)}</button>`).join("") : "";
+
+  if (!picked.length) {
+    $("recs").innerHTML = `<div class="empty">Add at least one title to see recommendations.</div>`;
+    return;
+  }
+  const recs = recommend();
+  $("recs").innerHTML = recs.map(({ j, from }) => {
+    const t = M.titles[j];
+    return `<a class="card" href="${esc(t.url)}" target="_blank" rel="noopener">${img(t)}
+      <span class="t">${esc(t.t)}</span><small>${esc(sub(t))}</small>
+      <span class="why">Because you like ${esc(M.titles[from].t)}</span></a>`;
+  }).join("") || `<div class="empty">No strong matches yet. Try adding another title.</div>`;
+}
+
+$("q").addEventListener("input", (e) => { matches = search(e.target.value); active = matches.length ? 0 : -1; renderMenu(); });
+$("q").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { active = Math.min(active + 1, matches.length - 1); renderMenu(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { active = Math.max(active - 1, 0); renderMenu(); e.preventDefault(); }
+  else if (e.key === "Enter" && active >= 0) { add(matches[active]); }
+  else if (e.key === "Escape") { matches = []; renderMenu(); }
+});
+$("menu").addEventListener("mousedown", (e) => { const b = e.target.closest("button"); if (b) { e.preventDefault(); add(+b.dataset.i); } });
+$("q").addEventListener("blur", () => setTimeout(() => { $("menu").style.display = "none"; }, 100));
+$("picked").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { picked = picked.filter((i) => i !== +b.dataset.i); update(); } });
+$("suggest").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) add(+b.dataset.i); });
+$("clear").addEventListener("click", () => { picked = []; update(); });
+
+fetch("model.json").then((r) => r.json()).then((m) => {
+  M = m;
+  M.keys = M.titles.map((t) => norm(t.t) + " | " + norm(t.a));
+  $("meta").textContent = `EASE model (λ = ${m.lambda}) trained on ${m.users.toLocaleString("en")} users' ratings · ${m.titles.length.toLocaleString("en")} titles · runs in your browser`;
+  $("q").disabled = false;
+  update();
+}).catch(() => { $("meta").textContent = "Could not load the model file."; });
+</script>
+</body>
+</html>
