@@ -1,0 +1,10 @@
+# The website is the static docs/ folder. Keep the Python project out of the
+# deployment so Vercel does not try to run it as a Python function.
+pyproject.toml
+requirements.txt
+src/
+scripts/
+tests/
+artifacts/
+data/
+.github/
