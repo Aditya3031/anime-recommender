@@ -156,3 +156,7 @@ docs/           index.html (live demo)  model.json  img/
 ## License
 
 MIT for the code. The ratings data is CC BY 4.0 from the [User Animelist Dataset](https://huggingface.co/datasets/mramazan/User-Animelist-Dataset).
+
+## Behind the project
+
+Why I built this, what I tried, what was hard and what I would improve next: [STORY.md](STORY.md).
