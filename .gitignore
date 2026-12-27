@@ -1,4 +1,7 @@
 .venv/
+node_modules/
+.vercel
+.env*
 __pycache__/
 *.pyc
 .pytest_cache/

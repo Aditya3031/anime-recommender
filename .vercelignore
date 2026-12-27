@@ -1,4 +1,4 @@
-# The website is the static docs/ folder. Keep the Python project out of the
+# The website is the static docs/ folder plus the function in api/. Keep the Python project out of the
 # deployment so Vercel does not try to run it as a Python function.
 pyproject.toml
 requirements.txt

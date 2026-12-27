@@ -98,7 +98,9 @@ The content model gets **recall@10 = 0.36** (random: 0.05) and **recall@20 = 0.4
 
 ## Live demo
 
-`docs/index.html` is a static page on GitHub Pages and needs no server.
+`docs/index.html` is a static page. On GitHub Pages it needs no server.
+
+The Vercel copy adds one function, `api/lists.js`, which saves your picks to Postgres and gives you a short link to share. It uses the `DATABASE_URL` from the Prisma Postgres integration and creates its table on first use. Test it with `TEST_DATABASE_URL=… npm test`.
 
 `scripts/export_demo.py` fits EASE on the 4,000 most-rated titles and keeps each title's 40 strongest neighbours (3 MB of JSON). Since EASE scores a user as `x · B`, the browser only adds up those neighbour rows for the titles you pick, and explains each result by the pick that contributed most.
 

@@ -61,8 +61,12 @@
     <div class="chips" id="picked"></div>
     <div class="row" style="margin-top:10px">
       <div class="chips" id="suggest" style="margin-top:0"></div>
-      <button class="link" id="clear" hidden>Clear all</button>
+      <span>
+        <button class="link" id="share" hidden>Share this list</button>
+        <button class="link" id="clear" style="margin-left:14px" hidden>Clear all</button>
+      </span>
     </div>
+    <div class="sub" id="note" role="status" style="margin:8px 0 0" hidden></div>
   </section>
 
   <section>
@@ -138,6 +142,7 @@ function update() {
   $("picked").innerHTML = picked.map((i) =>
     `<button class="chip" data-i="${i}" title="Remove"><b>${esc(M.titles[i].t)}</b> ✕</button>`).join("");
   $("clear").hidden = !picked.length;
+  $("share").hidden = !picked.length || !HAS_API;
 
   const pop = M.titles.map((t, i) => i).filter((i) => !M.titles[i].s && !SEQUEL.test(M.titles[i].t) && !picked.includes(i)).slice(0, picked.length ? 0 : 8);
   $("suggest").innerHTML = pop.length ? `<span class="sub" style="margin:0">Or start with:</span>` +
@@ -169,12 +174,49 @@ $("picked").addEventListener("click", (e) => { const b = e.target.closest("butto
 $("suggest").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) add(+b.dataset.i); });
 $("clear").addEventListener("click", () => { picked = []; update(); });
 
+// Shared lists live in the site's own database. The GitHub Pages copy has no server.
+const HAS_API = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io");
+const malId = (t) => Number(t.url.match(/\/anime\/(\d+)/)[1]);
+
+function note(text) { $("note").textContent = text; $("note").hidden = !text; }
+
+async function api(options, query = "") {
+  const res = await fetch("/api/lists" + query, options);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Something went wrong. Try again.");
+  return body;
+}
+
+$("share").addEventListener("click", async () => {
+  $("share").disabled = true;
+  try {
+    const { id } = await api({ method: "POST", body: JSON.stringify({ titles: picked.map((i) => malId(M.titles[i])) }) });
+    const link = `${location.origin}${location.pathname}?list=${id}`;
+    history.replaceState(null, "", link);
+    const copied = await navigator.clipboard?.writeText(link).then(() => true, () => false);
+    note(copied ? "Link copied. Anyone who opens it sees these titles." : `Share this link: ${link}`);
+  } catch (err) { note(err.message); }
+  $("share").disabled = false;
+});
+
+async function openShared() {
+  const id = new URLSearchParams(location.search).get("list");
+  if (!id || !HAS_API) return;
+  try {
+    const { titles } = await api({}, `?id=${encodeURIComponent(id)}`);
+    const index = new Map(M.titles.map((t, i) => [malId(t), i]));
+    picked = [...new Set([...titles.map((t) => index.get(t)).filter((i) => i !== undefined), ...picked])];
+    update();
+  } catch (err) { note(err.message); }
+}
+
 fetch("model.json").then((r) => r.json()).then((m) => {
   M = m;
   M.keys = M.titles.map((t) => norm(t.t) + " | " + norm(t.a));
   $("meta").textContent = `EASE model (λ = ${m.lambda}) trained on ${m.users.toLocaleString("en")} users' ratings · ${m.titles.length.toLocaleString("en")} titles · runs in your browser`;
   $("q").disabled = false;
   update();
+  openShared();
 }).catch(() => { $("meta").textContent = "Could not load the model file."; });
 </script>
 </body>
